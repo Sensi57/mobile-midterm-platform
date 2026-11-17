@@ -3,6 +3,8 @@ package com.studyflow.app.ui.edit
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,8 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,92 +34,66 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.studyflow.app.data.Category
 import com.studyflow.app.data.Priority
-import com.studyflow.app.data.TaskDraft
+import com.studyflow.app.data.TaskRules
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.studyflow.app.ui.components.ChoiceChipRow
 import com.studyflow.app.ui.components.icon
-import com.studyflow.app.ui.tasks.TasksViewModel
+import com.studyflow.app.ui.components.LoadingIndicator
 import com.studyflow.app.ui.theme.accentColor
 import kotlin.math.roundToInt
 
-private const val TITLE_LIMIT = 60
-private const val NOTES_LIMIT = 160
-private const val MIN_SESSIONS = 1
-private const val MAX_SESSIONS = 8
 private const val SESSION_MINUTES = 25
 
 @Composable
 fun TaskEditorRoute(
-    taskId: Long?,
-    viewModel: TasksViewModel,
+    viewModel: TaskEditorViewModel,
+    snackbarHostState: SnackbarHostState,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val existing = remember(taskId) { taskId?.let(viewModel::find) }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var title by rememberSaveable(taskId) { mutableStateOf(existing?.title.orEmpty()) }
-    var notes by rememberSaveable(taskId) { mutableStateOf(existing?.notes.orEmpty()) }
-    var category by rememberSaveable(taskId) { mutableStateOf(existing?.category ?: Category.STUDY) }
-    var priority by rememberSaveable(taskId) { mutableStateOf(existing?.priority ?: Priority.MEDIUM) }
-    var sessions by rememberSaveable(taskId) { mutableStateOf(existing?.plannedSessions ?: 2) }
-    var showTitleError by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                EditorEvent.Saved, EditorEvent.NotFound -> onClose()
+                is EditorEvent.Message -> snackbarHostState.showSnackbar(event.text)
+            }
+        }
+    }
 
     TaskEditorScreen(
-        isEditing = taskId != null,
-        title = title,
-        notes = notes,
-        category = category,
-        priority = priority,
-        sessions = sessions,
-        showTitleError = showTitleError,
-        onTitleChange = {
-            title = it.take(TITLE_LIMIT)
-            if (title.isNotBlank()) showTitleError = false
-        },
-        onNotesChange = { notes = it.take(NOTES_LIMIT) },
-        onCategoryChange = { category = it },
-        onPriorityChange = { priority = it },
-        onSessionsChange = { sessions = it },
-        onSave = {
-            if (title.isBlank()) {
-                showTitleError = true
-            } else {
-                viewModel.save(
-                    id = taskId,
-                    draft = TaskDraft(title.trim(), notes.trim(), category, priority, sessions)
-                )
-                onClose()
-            }
-        },
+        state = state,
+        onTitleChange = viewModel::onTitleChange,
+        onNotesChange = viewModel::onNotesChange,
+        onCategoryChange = viewModel::onCategoryChange,
+        onPriorityChange = viewModel::onPriorityChange,
+        onSessionsChange = viewModel::onSessionsChange,
+        onPrerequisiteToggle = viewModel::onPrerequisiteToggle,
+        onSave = viewModel::onSave,
         onBack = onClose,
         modifier = modifier
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskEditorScreen(
-    isEditing: Boolean,
-    title: String,
-    notes: String,
-    category: Category,
-    priority: Priority,
-    sessions: Int,
-    showTitleError: Boolean,
+    state: EditorUiState,
     onTitleChange: (String) -> Unit,
     onNotesChange: (String) -> Unit,
     onCategoryChange: (Category) -> Unit,
     onPriorityChange: (Priority) -> Unit,
     onSessionsChange: (Int) -> Unit,
+    onPrerequisiteToggle: (Long) -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -132,22 +112,27 @@ fun TaskEditorScreen(
             }
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = if (isEditing) "Edit task" else "New task",
+                text = if (state.isEditing) "Edit task" else "New task",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
 
+        if (!state.isLoaded) {
+            LoadingIndicator()
+            return@Column
+        }
+
         FieldSection(label = "What do you need to do?") {
             OutlinedTextField(
-                value = title,
+                value = state.title,
                 onValueChange = onTitleChange,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("e.g. Finish calculus homework") },
                 singleLine = true,
-                isError = showTitleError,
+                isError = state.titleError != null,
                 supportingText = {
-                    Text(if (showTitleError) "Title can't be empty" else "${title.length}/$TITLE_LIMIT")
+                    Text(state.titleError ?: "${state.title.length}/${TaskRules.TITLE_LIMIT}")
                 },
                 shape = MaterialTheme.shapes.medium
             )
@@ -155,13 +140,13 @@ fun TaskEditorScreen(
 
         FieldSection(label = "Notes") {
             OutlinedTextField(
-                value = notes,
+                value = state.notes,
                 onValueChange = onNotesChange,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Optional details") },
                 minLines = 3,
                 maxLines = 4,
-                supportingText = { Text("${notes.length}/$NOTES_LIMIT") },
+                supportingText = { Text("${state.notes.length}/${TaskRules.NOTES_LIMIT}") },
                 shape = MaterialTheme.shapes.medium
             )
         }
@@ -169,7 +154,7 @@ fun TaskEditorScreen(
         FieldSection(label = "Category") {
             ChoiceChipRow(
                 options = Category.entries,
-                selected = category,
+                selected = state.category,
                 label = { it.label },
                 onSelected = onCategoryChange,
                 icon = { it.icon }
@@ -177,7 +162,7 @@ fun TaskEditorScreen(
         }
 
         FieldSection(label = "Priority") {
-            PrioritySelector(selected = priority, onSelected = onPriorityChange)
+            PrioritySelector(selected = state.priority, onSelected = onPriorityChange)
         }
 
         FieldSection(label = "Focus sessions") {
@@ -188,27 +173,74 @@ fun TaskEditorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "$sessions ${if (sessions == 1) "session" else "sessions"}",
+                        text = "${state.sessions} ${if (state.sessions == 1) "session" else "sessions"}",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "about ${sessions * SESSION_MINUTES} min",
+                        text = "about ${state.sessions * SESSION_MINUTES} min",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Slider(
-                    value = sessions.toFloat(),
-                    onValueChange = { onSessionsChange(it.roundToInt()) },
-                    valueRange = MIN_SESSIONS.toFloat()..MAX_SESSIONS.toFloat(),
-                    steps = MAX_SESSIONS - MIN_SESSIONS - 1
+                if (state.minSessions < state.maxSessions) {
+                    Slider(
+                        value = state.sessions.toFloat(),
+                        onValueChange = { onSessionsChange(it.roundToInt()) },
+                        valueRange = state.minSessions.toFloat()..state.maxSessions.toFloat(),
+                        steps = (state.maxSessions - state.minSessions - 1).coerceAtLeast(0)
+                    )
+                }
+                if (state.minSessions > TaskRules.MIN_SESSIONS) {
+                    Text(
+                        text = "At least ${state.minSessions} because that many are already completed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        FieldSection(label = "Finish these first (prerequisites)") {
+            if (state.candidates.isEmpty()) {
+                Text(
+                    text = "No other tasks to depend on yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    state.candidates.forEach { candidate ->
+                        val selected = candidate.id in state.prerequisites
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onPrerequisiteToggle(candidate.id) },
+                            label = { Text(candidate.title.take(28)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (selected) Icons.Rounded.Check else Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(FilterChipDefaults.IconSize)
+                                )
+                            },
+                            shape = CircleShape
+                        )
+                    }
+                }
+                Text(
+                    text = "The task stays locked until every selected prerequisite is done.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
         Button(
             onClick = onSave,
+            enabled = !state.isSaving,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
@@ -217,7 +249,7 @@ fun TaskEditorScreen(
             Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = if (isEditing) "Save changes" else "Create task",
+                text = if (state.isEditing) "Save changes" else "Create task",
                 style = MaterialTheme.typography.labelLarge
             )
         }
