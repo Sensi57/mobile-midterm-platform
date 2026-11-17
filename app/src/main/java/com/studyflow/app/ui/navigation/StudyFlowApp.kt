@@ -21,6 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -31,11 +35,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.studyflow.app.ui.AppViewModelProvider
+import com.studyflow.app.ui.detail.TaskDetailRoute
 import com.studyflow.app.ui.edit.TaskEditorRoute
 import com.studyflow.app.ui.focus.FocusEvent
 import com.studyflow.app.ui.focus.FocusMode
 import com.studyflow.app.ui.focus.FocusRoute
 import com.studyflow.app.ui.focus.FocusViewModel
+import com.studyflow.app.ui.history.HistoryRoute
 import com.studyflow.app.ui.stats.StatsRoute
 import com.studyflow.app.ui.stats.StatsViewModel
 import com.studyflow.app.ui.tasks.TasksRoute
@@ -48,6 +54,7 @@ fun StudyFlowApp() {
     val focusViewModel: FocusViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val statsViewModel: StatsViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -115,7 +122,7 @@ fun StudyFlowApp() {
                 TasksRoute(
                     viewModel = tasksViewModel,
                     snackbarHostState = snackbarHostState,
-                    onEdit = { id -> navController.navigate(Routes.editor(id)) },
+                    onOpen = { id -> navController.navigate(Routes.detail(id)) },
                     onFocus = { id ->
                         focusViewModel.selectTask(id)
                         navigateTopLevel(TopDestination.FOCUS)
@@ -128,6 +135,39 @@ fun StudyFlowApp() {
             composable(Routes.STATS) {
                 StatsRoute(viewModel = statsViewModel)
             }
+            composable(Routes.HISTORY) {
+                HistoryRoute(
+                    viewModel = viewModel(factory = AppViewModelProvider.Factory),
+                    snackbarHostState = snackbarHostState
+                )
+            }
+            composable(
+                route = Routes.DETAIL_PATTERN,
+                arguments = listOf(navArgument(Routes.ARG_TASK_ID) { type = NavType.LongType })
+            ) {
+                TaskDetailRoute(
+                    viewModel = viewModel(factory = AppViewModelProvider.Factory),
+                    snackbarHostState = snackbarHostState,
+                    onBack = { navController.popBackStack() },
+                    onEdit = { id -> navController.navigate(Routes.editor(id)) },
+                    onFocus = { id ->
+                        focusViewModel.selectTask(id)
+                        navigateTopLevel(TopDestination.FOCUS)
+                    },
+                    onDeleted = { id, title ->
+                        navController.popBackStack()
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = "\"$title\" moved to trash",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) tasksViewModel.onUndoDelete(id)
+                        }
+                    }
+                )
+            }
             composable(
                 route = Routes.EDITOR_PATTERN,
                 arguments = listOf(
@@ -138,13 +178,10 @@ fun StudyFlowApp() {
                 ),
                 enterTransition = { fadeIn() + slideInVertically { it / 8 } },
                 popExitTransition = { fadeOut() + slideOutVertically { it / 8 } }
-            ) { entry ->
-                val taskId = entry.arguments
-                    ?.getLong(Routes.ARG_TASK_ID)
-                    ?.takeIf { it != Routes.NO_TASK }
+            ) {
                 TaskEditorRoute(
-                    taskId = taskId,
-                    viewModel = tasksViewModel,
+                    viewModel = viewModel(factory = AppViewModelProvider.Factory),
+                    snackbarHostState = snackbarHostState,
                     onClose = { navController.popBackStack() }
                 )
             }
