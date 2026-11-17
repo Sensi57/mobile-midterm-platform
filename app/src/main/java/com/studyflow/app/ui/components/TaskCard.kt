@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Card
@@ -147,10 +148,14 @@ fun TaskCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (task.isBlocked) {
+                    BlockedNote(task.blockers.joinToString { it.title })
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    StatusBadge(task.status)
                     PriorityBadge(task.priority)
                     CategoryTag(task.category)
                     SessionCounter(done = task.completedSessions, planned = task.plannedSessions)
@@ -158,7 +163,7 @@ fun TaskCard(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!task.isDone) {
+                if (!task.isDone && !task.isBlocked) {
                     FilledTonalIconButton(onClick = onFocus) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = "Start focus session")
                     }
@@ -192,6 +197,26 @@ private fun SessionCounter(done: Int, planned: Int, modifier: Modifier = Modifie
             text = "$done/$planned",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun BlockedNote(blockers: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = Icons.Rounded.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = "Waiting for: $blockers",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
