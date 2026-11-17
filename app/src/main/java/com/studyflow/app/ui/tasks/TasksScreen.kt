@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.studyflow.app.data.TaskFilter
 import com.studyflow.app.ui.components.ChoiceChipRow
+import com.studyflow.app.ui.components.ConfirmDialog
+import com.studyflow.app.ui.components.LoadingIndicator
 import com.studyflow.app.ui.components.EmptyState
 import com.studyflow.app.ui.components.GradientCard
 import com.studyflow.app.ui.components.ProgressRing
@@ -50,7 +52,7 @@ import java.time.format.DateTimeFormatter
 fun TasksRoute(
     viewModel: TasksViewModel,
     snackbarHostState: SnackbarHostState,
-    onEdit: (Long) -> Unit,
+    onOpen: (Long) -> Unit,
     onFocus: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -62,12 +64,16 @@ fun TasksRoute(
             when (event) {
                 is TasksEvent.TaskDeleted -> {
                     val result = snackbarHostState.showSnackbar(
-                        message = "\"${event.task.title}\" deleted",
+                        message = "\"${event.title}\" moved to trash",
                         actionLabel = "Undo",
                         duration = SnackbarDuration.Short
                     )
-                    if (result == SnackbarResult.ActionPerformed) viewModel.onUndoDelete(event.task)
+                    if (result == SnackbarResult.ActionPerformed) viewModel.onUndoDelete(event.id)
                 }
+                is TasksEvent.Message -> snackbarHostState.showSnackbar(
+                    message = event.text,
+                    duration = SnackbarDuration.Short
+                )
             }
         }
     }
@@ -78,11 +84,21 @@ fun TasksRoute(
         onQueryChange = viewModel::onQueryChange,
         onFilterChange = viewModel::onFilterChange,
         onToggle = viewModel::onToggle,
-        onDelete = viewModel::onDelete,
-        onEdit = onEdit,
+        onDelete = viewModel::onDeleteRequested,
+        onOpen = onOpen,
         onFocus = onFocus,
         modifier = modifier
     )
+
+    state.pendingDelete?.let { task ->
+        ConfirmDialog(
+            title = "Delete task?",
+            message = "\"${task.title}\" will be moved to the trash. You can restore it from the History tab.",
+            confirmLabel = "Delete",
+            onConfirm = viewModel::onDeleteConfirmed,
+            onDismiss = viewModel::onDeleteDismissed
+        )
+    }
 }
 
 @Composable
@@ -93,7 +109,7 @@ fun TasksScreen(
     onFilterChange: (TaskFilter) -> Unit,
     onToggle: (Long) -> Unit,
     onDelete: (Long) -> Unit,
-    onEdit: (Long) -> Unit,
+    onOpen: (Long) -> Unit,
     onFocus: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -109,7 +125,7 @@ fun TasksScreen(
             ScreenHeader(title = greeting, subtitle = dateText)
         }
         item(key = "hero") {
-            ProgressHero(done = state.doneCount, total = state.totalCount, progress = state.progress)
+            ProgressHero(state = state)
         }
         item(key = "search") {
             SearchField(query = query, onQueryChange = onQueryChange)
@@ -122,15 +138,22 @@ fun TasksScreen(
                 onSelected = onFilterChange
             )
         }
-        if (state.tasks.isEmpty()) {
+        if (state.isLoading) {
+            item(key = "loading") { LoadingIndicator() }
+        } else if (state.tasks.isEmpty()) {
             item(key = "empty") {
+                val searching = query.isNotBlank()
                 EmptyState(
                     icon = Icons.Rounded.TaskAlt,
-                    title = if (query.isNotBlank()) "No matches" else "Nothing here yet",
-                    message = if (query.isNotBlank()) {
-                        "Try a different search term."
-                    } else {
-                        "Tap \"New task\" to plan your next study session."
+                    title = when {
+                        searching -> "No matches"
+                        state.totalCount > 0 -> "No ${state.filter.label.lowercase()} tasks"
+                        else -> "Nothing here yet"
+                    },
+                    message = when {
+                        searching -> "Try a different search term."
+                        state.totalCount > 0 -> "Try another filter to see the rest of your tasks."
+                        else -> "Tap \"New task\" to plan your next study session."
                     }
                 )
             }
@@ -140,7 +163,7 @@ fun TasksScreen(
                 task = task,
                 onToggle = { onToggle(task.id) },
                 onDelete = { onDelete(task.id) },
-                onClick = { onEdit(task.id) },
+                onClick = { onOpen(task.id) },
                 onFocus = { onFocus(task.id) },
                 modifier = Modifier.animateItem()
             )
@@ -149,7 +172,10 @@ fun TasksScreen(
 }
 
 @Composable
-private fun ProgressHero(done: Int, total: Int, progress: Float) {
+private fun ProgressHero(state: TasksUiState) {
+    val done = state.doneCount
+    val total = state.totalCount
+    val progress = state.progress
     GradientCard {
         ProgressRing(
             progress = progress,
@@ -177,7 +203,11 @@ private fun ProgressHero(done: Int, total: Int, progress: Float) {
                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
             )
             Text(
-                text = motivation(total, progress),
+                text = if (total > 0 && (state.inProgressCount > 0 || state.blockedCount > 0)) {
+                    "${state.inProgressCount} in progress · ${state.blockedCount} blocked"
+                } else {
+                    motivation(total, progress)
+                },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onPrimary
             )
