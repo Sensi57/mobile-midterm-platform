@@ -6,6 +6,7 @@ import com.studyflow.app.data.Category
 import com.studyflow.app.data.FocusSession
 import com.studyflow.app.data.Task
 import com.studyflow.app.data.TaskRepository
+import com.studyflow.app.data.TaskStatus
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -24,6 +25,9 @@ data class CategoryStat(val category: Category, val total: Int, val done: Int) {
 data class StatsUiState(
     val totalTasks: Int = 0,
     val doneTasks: Int = 0,
+    val todoTasks: Int = 0,
+    val inProgressTasks: Int = 0,
+    val blockedTasks: Int = 0,
     val totalMinutes: Int = 0,
     val weekMinutes: Int = 0,
     val streak: Int = 0,
@@ -40,7 +44,7 @@ class StatsViewModel(private val repository: TaskRepository) : ViewModel() {
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = buildState(repository.tasks.value, repository.sessions.value)
+            initialValue = StatsUiState()
         )
 
     private fun buildState(tasks: List<Task>, sessions: List<FocusSession>): StatsUiState {
@@ -75,6 +79,9 @@ class StatsViewModel(private val repository: TaskRepository) : ViewModel() {
         return StatsUiState(
             totalTasks = tasks.size,
             doneTasks = tasks.count { it.isDone },
+            todoTasks = tasks.count { it.status == TaskStatus.TODO },
+            inProgressTasks = tasks.count { it.status == TaskStatus.IN_PROGRESS },
+            blockedTasks = tasks.count { it.isBlocked },
             totalMinutes = sessions.sumOf { it.minutes },
             weekMinutes = week.sumOf { it.minutes },
             streak = streak,

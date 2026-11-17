@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +95,24 @@ fun StatsScreen(
                 accent = colors.error,
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        SurfaceCard {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                SectionTitle("Workflow")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    WorkflowCount("To do", state.todoTasks, colors.onSurfaceVariant)
+                    WorkflowCount("In progress", state.inProgressTasks, colors.tertiary)
+                    WorkflowCount("Done", state.doneTasks, colors.primary)
+                    WorkflowCount("Blocked", state.blockedTasks, colors.error)
+                }
+            }
         }
 
         SurfaceCard {
@@ -254,3 +273,19 @@ private fun CategoryRow(stat: CategoryStat) {
 
 private fun formatMinutes(minutes: Int): String =
     if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
+
+@Composable
+private fun WorkflowCount(label: String, count: Int, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.headlineSmall,
+            color = color
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}

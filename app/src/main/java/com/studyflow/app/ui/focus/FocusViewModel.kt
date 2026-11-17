@@ -77,7 +77,8 @@ class FocusViewModel(private val repository: TaskRepository) : ViewModel() {
     ) { timerState, selectedId, tasks, sessions ->
         val today = LocalDate.now()
         val todaySessions = sessions.filter { it.date == today }
-        val activeTasks = tasks.filterNot { it.isDone }
+        // Done and blocked tasks can't be worked on.
+        val activeTasks = tasks.filter { !it.isDone && !it.isBlocked }
         FocusUiState(
             mode = timerState.mode,
             remainingSeconds = timerState.remaining,
@@ -137,7 +138,8 @@ class FocusViewModel(private val repository: TaskRepository) : ViewModel() {
         var cycle = current.cycle
         val next = if (current.mode == FocusMode.FOCUS) {
             if (completed) {
-                repository.recordSession(selectedTaskId.value, current.mode.minutes)
+                val taskId = selectedTaskId.value
+                viewModelScope.launch { repository.recordSession(taskId, current.mode.minutes) }
                 cycle++
             }
             if (completed && cycle % SESSIONS_BEFORE_LONG_BREAK == 0) {
